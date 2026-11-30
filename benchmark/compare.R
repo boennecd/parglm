@@ -94,6 +94,7 @@ if (sys.nframe() == 0L) {
   loadNamespace(package = "parglm")
   report <- list(
     label = args[[1L]],
+    package_path = normalizePath(path = find.package(package = "parglm")),
     threads = threads,
     blas_threads = Sys.getenv(x = c(
       "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
