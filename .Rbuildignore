@@ -14,3 +14,4 @@
 ^\.positai$
 ^cache$
 ^justfile$
+^benchmark$
