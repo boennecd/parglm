@@ -102,10 +102,12 @@ parglm <- function(
 #' when the dataset is small). Do not set this argument directly.
 #'
 #' @details
-#' The \code{LINPACK} method uses the same QR method as \code{\link{glm.fit}} for the final QR decomposition.
-#' This is the \code{dqrdc2} method described in \code{\link[base]{qr}}. All other QR
-#' decompositions except the last are made with \code{DGEQP3} from \code{LAPACK}.
-#' See Wood, Goude, and Shaw (2015) for details on the QR method.
+#' Both QR methods use LAPACK's \code{DGEQRF} to factor each block of the
+#' weighted design matrix and apply the same transformations to the response.
+#' The \code{LINPACK} method uses \code{dqrdc2} for the final QR decomposition,
+#' as in \code{\link{glm.fit}}. The \code{LAPACK} method uses \code{DGEQP3}
+#' for the final QR decomposition. See Wood, Goude, and Shaw (2015) for
+#' details on the block QR method.
 #'
 #' The \code{FAST} method computes the Fisher information and then solves the normal
 #' equation. This is faster but less numerically stable.

@@ -9,27 +9,18 @@
 void set_p_qr_working_memory(size_t const max_m, size_t const max_n,
                              size_t const n_threads);
 
-struct qr_work_chunk {
-  arma::mat X;
-  arma::mat Y;
-  arma::mat dev; /* used different. Either Y^\top Y in the multivaraite case
-                  * and the deviance (a scalar) in the GLM case */
-};
-
 class qr_data_generator {
 public:
-  virtual qr_work_chunk get_chunk() const = 0;
+  // The final column is the weighted response.
+  virtual arma::mat get_chunk() const = 0;
   virtual ~qr_data_generator() = default;
 };
 
-/* Let x = QR. Then this is a data holder for the R matrix and f = Q^\top y.
- * dev is deviance computed for the chunk computed with the current
- * coefficient vector                                                        */
+/* Let x = QR. This holds the R matrix and f = Q^\top y. */
 struct R_F {
   arma::mat R;
   arma::uvec pivot;
   arma::mat F;
-  arma::mat dev;
 };
 
 struct qr_dqrls_res {
@@ -41,6 +32,11 @@ struct qr_dqrls_res {
 class qr_parallel {
   using ptr_vec = std::vector<std::unique_ptr<qr_data_generator> >;
 
+  struct factored_chunk {
+    arma::mat R;
+    arma::vec F;
+  };
+
   class worker {
     std::unique_ptr<qr_data_generator> my_generator;
     thread_pool &th_pool;
@@ -49,16 +45,15 @@ class qr_parallel {
     worker(std::unique_ptr<qr_data_generator>,
            thread_pool&);
 
-    R_F operator()();
+    factored_chunk operator()();
   };
 
-  std::list<std::future<R_F> > futures;
+  std::list<std::future<factored_chunk> > futures;
 
   struct get_stacks_res_obj {
     arma::uword p;
     arma::mat R_stack;
     arma::mat F_stack;
-    arma::mat dev;
   };
 
   get_stacks_res_obj get_stacks_res();

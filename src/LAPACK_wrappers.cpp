@@ -25,6 +25,15 @@ void QR_base::init(){
     rank = std::min(M, N);
 }
 
+void qr_unpivoted(arma::mat &A, double *workspace, size_t workspace_size){
+  const int m = A.n_rows, n = A.n_cols;
+  const int lwork = workspace_size - n;
+  int info;
+  R_BLAS_LAPACK::dgeqrf(&m, &n, A.memptr(), &m, workspace,
+                       workspace + n, &lwork, &info);
+  LAPACK_CHECK_ILLEGAL(info, dgeqrf)
+}
+
 arma::mat QR_base::qyt(arma::mat &B) const {
   // take copy
   int NRHS = B.n_cols, K = std::min(M, N);

@@ -1,3 +1,8 @@
+# parglm (development version)
+
+* The `LINPACK` and `LAPACK` methods factor each block of the weighted design
+  matrix and transform the response in one LAPACK call. This reduces fit time.
+
 # parglm 0.2.1
 
 * Add a `predict()` method for `parglm` objects so that `predict(..., se.fit = TRUE)` works. Previously it failed with "argument is not a QR decomposition" because `stats::predict.lm()` calls `base::qr.R()` on the `qr` element.

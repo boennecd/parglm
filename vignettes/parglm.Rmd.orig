@@ -17,17 +17,17 @@ knitr::opts_chunk$set(
 options(digits = 10)
 ```
 
-The motivation for the `parglm` package is a parallel version of the `glm`
-function. It solves the iteratively re-weighted least squares using a QR
-decomposition with column pivoting with the `DGEQP3` function from LAPACK.
-The computation is done in parallel as in the `bam` function in the `mgcv` package. The
-cost is an additional $O(Mp^2 + p^3)$ where $p$ is the number of
-coefficients and $M$ is the number of chunks to be computed in parallel.
-The advantage is that you do not need to compile the package with
-an optimized BLAS or LAPACK which supports multithreading. The package also
-includes a method that computes the Fisher information and then solves the normal
-equation as in the `speedglm` package. This is faster but less numerically
-stable.
+The `parglm` package fits generalized linear models in parallel, as the
+`bam` function in the `mgcv` package does. The QR methods solve each
+iteratively reweighted least squares step in blocks. LAPACK's `DGEQRF`
+factors each block of the weighted design matrix and applies the same
+transformations to the response. A final pivoted QR combines the blocks.
+This adds $O(Mp^2 + p^3)$ work for $p$ coefficients and $M$ blocks.
+The parallel calculation can use a single-threaded BLAS and LAPACK.
+
+The `FAST` method computes the Fisher information and solves the normal
+equations, as the `speedglm` package does. This method trades numerical
+stability for speed.
 
 ## Example of computation time
 
@@ -37,13 +37,11 @@ p <- 50L
 n_threads <- parallel::detectCores(logical = TRUE)
 ```
 
-Below, we estimate a logistic regression with `r n` observations
-and `r p` covariates. We vary the number of cores being used with the
-`nthreads` argument to `parglm.control`. The `method` argument sets which
-method is used. `LINPACK` uses the same pivoted QR (`dqrdc2`) as `glm.fit`
-for the final decomposition; `LAPACK` uses `DGEQP3` from LAPACK throughout;
-and `FAST` solves the normal equations from the Fisher information, similar
-to the `speedglm` package.
+We fit a logistic regression with `r n` observations and `r p` covariates.
+The `nthreads` argument to `parglm.control` sets the number of workers.
+The `method` argument selects the solver. `LINPACK` uses the same final
+pivoted QR as `glm.fit` (`dqrdc2`). `LAPACK` uses `DGEQP3` for the final
+pivoted QR. `FAST` solves the normal equations from the Fisher information.
 
 ```{r sim}
 #####
@@ -172,13 +170,9 @@ This is an advantage in terms of computation cost but may lead to unstable
 solutions. You can alter the number of observations in each parallel chunk
 with the `block_size` argument of `parglm.control`.
 
-The single-threaded performance of `parglm` may be slower when there are more coefficients.
-The cause seems to be the difference between the LAPACK and LINPACK implementation.
-This is presumably due to the QR decomposition method and/or the `qr.qty` method.
-On Windows, `parglm` does seem slower when built with `Rtools` and the reason
-seems to be the `qr.qty` method in LAPACK, `dormqr`, which is slower than the
-LINPACK method, `dqrsl`. Below is an illustration of the
-computation times on this machine.
+This comparison measures the time for `qr()` and `qr.qty()` separately.
+The LAPACK version of `qr.qty()` uses `dormqr`. The LINPACK version uses
+`dqrsl`.
 
 ```{r check_qr_qty, cache = 1}
 qr1 <- qr(X)
@@ -198,10 +192,8 @@ print(summary(qr_times, unit = "ms", include_cld = FALSE), # times in ms
 For smaller datasets the per-call overhead of `parglm`'s thread pool can
 exceed the gains from parallelism. Below we repeat the benchmark for
 `n = 100,000` and `n = 10,000`, dropping `bam` since it is aimed at much
-larger problems. Note the default `block_size` of `parglm.control` is
-`10000`, so when `n = 10,000` the work cannot be split further across
-threads and `parglm` effectively runs single-threaded regardless of
-`nthreads`.
+larger problems. By default, `parglm` chooses a block size based on the number of
+observations and workers.
 
 ```{r helper, echo = FALSE, cache = 1}
 run_and_plot <- function(n, p, n_threads, times = 11L, seed = 68024947) {

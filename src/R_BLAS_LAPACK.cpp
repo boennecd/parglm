@@ -76,6 +76,11 @@ namespace R_BLAS_LAPACK {
     F77_CALL(dgeqp3)(m, n, a, lda, jpvt, tau, work, lwork, info);
   }
 
+  void dgeqrf(const int* m, const int* n, double* a, const int* lda,
+              double* tau, double* work, const int* lwork, int* info){
+    F77_CALL(dgeqrf)(m, n, a, lda, tau, work, lwork, info);
+  }
+
   void dqrls(double *x, int *n, int *p, double *y, int *ny,
              double *tol, double *b, double *rsd,
              double *qty, int *k,

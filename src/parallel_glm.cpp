@@ -139,16 +139,14 @@ class parallelglm_class_QR {
     const uword i_start, i_end;
     data_holder_base &data;
     thread_pool const & pool;
-    const bool do_inner;
 
   public:
     glm_qr_data_generator
     (uword i_start, uword i_end, data_holder_base &data,
-     thread_pool const &pool,const bool do_inner = false):
-    i_start(i_start), i_end(i_end), data(data), pool(pool),
-    do_inner(do_inner) {}
+     thread_pool const &pool):
+    i_start(i_start), i_end(i_end), data(data), pool(pool) {}
 
-    qr_work_chunk get_chunk() const override {
+    arma::mat get_chunk() const override {
       /* assign objects for later use */
       arma::uword const n = i_end - i_start + 1;
 
@@ -166,9 +164,12 @@ class parallelglm_class_QR {
               eta(data.eta.begin()     + i_start, n, false, true),
                mu(data.mu.begin()      + i_start, n, false, true),
                 w(get_wk_mem(n)                 , n, false, true),
-                z(get_wk_mem(n)                 , n, false, true),
               var(get_wk_mem(n)                 , n, false, true),
        mu_eta_val(get_wk_mem(n)                 , n, false, true);
+
+      const arma::uword p = data.X.n_cols;
+      arma::mat system(get_wk_mem(n * (p + 1L)), n, p + 1L, false, true);
+      arma::vec z(system.colptr(p), n, false, true);
 
       /* compute values for QR computation */
       data.family.variance(var, mu);
@@ -188,36 +189,22 @@ class parallelglm_class_QR {
         z[i] = 0.;
       }
 
-      const arma::uword p = data.X.n_cols;
-      arma::mat X(get_wk_mem(n * p), n, p, false, true);
       /* Fused copy-and-scale: one memory pass instead of memcpy + DSCAL. */
       for(arma::uword j = 0; j < p; ++j){
         const double *src = data.X.colptr(j) + i_start;
-        double       *dst = X.colptr(j);
+        double       *dst = system.colptr(j);
         for(arma::uword i = 0; i < n; ++i)
           dst[i] = src[i] * w[i];
       }
       z %= w;
 
-      arma::mat dev_mat(1L, 1L, arma::fill::zeros); /* we compute this later */
-
-      if(do_inner){
-        /* dsyrk writes only the upper triangle; the consumer in get_inner
-         * sums upper-only and symmetrises at the end, so the lower triangle
-         * does not need to be initialised here */
-        int dsryk_n = X.n_cols, k = X.n_rows;
-        arma::mat C(dsryk_n, dsryk_n, arma::fill::none);
-
-        R_BLAS_LAPACK::dsyrk(
-          &char_U /*uplo*/, &char_T /*trans*/, &dsryk_n, &k /*k*/,
-          &double_one /*alpha*/, X.memptr() /*A*/, &k /*lda*/,
-          &double_zero /*beta*/, C.memptr(), &dsryk_n /*LDC*/);
-
-        return { std::move(C), X.t() * z, dev_mat };
-      }
-
-      return { std::move(X), std::move(z), dev_mat};
+      return system;
     }
+  };
+
+  struct inner_output {
+    arma::mat C;
+    arma::vec c;
   };
 
   class get_inner_worker {
@@ -231,9 +218,18 @@ class parallelglm_class_QR {
      thread_pool const &pool):
     i_start(i_start), i_end(i_end), data(data), pool(pool) {}
 
-    qr_work_chunk operator()() const {
-      return glm_qr_data_generator
-        (i_start, i_end, data, pool, true).get_chunk();
+    inner_output operator()() const {
+      arma::mat system =
+        glm_qr_data_generator(i_start, i_end, data, pool).get_chunk();
+      const int n = system.n_rows, p = system.n_cols - 1L;
+      arma::mat X(system.memptr(), n, p, false, true);
+      arma::vec z(system.colptr(p), n, false, true);
+
+      // get_inner reads and sums only the upper triangle.
+      arma::mat C(p, p, arma::fill::none);
+      R_BLAS_LAPACK::dsyrk(&char_U, &char_T, &p, &n, &double_one,
+                          X.memptr(), &n, &double_zero, C.memptr(), &p);
+      return {std::move(C), X.t() * z};
     }
   };
 
@@ -339,14 +335,9 @@ class parallelglm_class_QR {
       return pool.compute_dqrls(tol);
     }
 
-  struct inner_output {
-    arma::mat C;
-    arma::mat c;
-  };
-
   static inner_output get_inner(data_holder_base &data, qr_parallel &pool)
   {
-    std::vector<std::future<qr_work_chunk> > futures;
+    std::vector<std::future<inner_output> > futures;
     uword n = data.X.n_rows, i_start = 0, i_end = 0.;
 
     for(; i_start < n; i_start = i_end + 1L){
@@ -366,21 +357,21 @@ class parallelglm_class_QR {
       auto o = f.get();
 
       if(is_first){
-        out.C.zeros(o.X.n_rows, o.X.n_cols);
-        out.c.zeros(o.Y.n_rows, o.Y.n_cols);
+        out.C.zeros(o.C.n_rows, o.C.n_cols);
+        out.c.zeros(o.c.n_elem);
         is_first = false;
       }
 
-      /* o.X has only its upper triangle populated by dsyrk; sum upper-only
+      /* o.C has only its upper triangle populated by dsyrk; sum upper-only
        * here and symmetrise once at the end */
-      arma::uword const p = o.X.n_cols;
+      arma::uword const p = o.C.n_cols;
       for(arma::uword j = 0; j < p; ++j){
-        double const * src = o.X.colptr(j);
+        double const * src = o.C.colptr(j);
         double       * dst = out.C.colptr(j);
         for(arma::uword i = 0; i <= j; ++i)
           dst[i] += src[i];
       }
-      out.c += o.Y;
+      out.c += o.c;
     }
 
     out.C = arma::symmatu(out.C);
@@ -464,8 +455,7 @@ public:
         for(arma::uword j = 0; j < o.C.n_cols; ++j)
           pivot[j] = j;
         R_f_out.reset(new R_F{
-            arma::chol(o.C), std::move(pivot), std::move(o.c),
-            arma::mat()});
+            arma::chol(o.C), std::move(pivot), std::move(o.c)});
         beta = arma::solve(R_f_out->R.t(), R_f_out->F.col(0),
                            arma::solve_opts::no_approx);
         beta = arma::solve(R_f_out->R    , beta,

@@ -20,7 +20,7 @@ void set_p_qr_working_memory(size_t const max_m, size_t const max_n,
                              size_t const n_threads){
   constexpr size_t const mult = cacheline_size() / sizeof(double),
                      min_size = 2L * mult;
-  size_t m_dim = get_qr_mem_size(max_m, max_n);
+  size_t m_dim = get_qr_mem_size(max_m, max_n + 1L);
   m_dim = std::max(m_dim, min_size);
   m_dim = (m_dim + mult - 1L) / mult;
   m_dim *= mult;
@@ -40,14 +40,15 @@ qr_parallel::worker::worker
    thread_pool &th_pool):
   my_generator(std::move(generator)), th_pool(th_pool) {}
 
-R_F qr_parallel::worker::operator()(){
-  qr_work_chunk my_chunk = my_generator->get_chunk();
-  QR_base qr(my_chunk.X, get_working_memory(th_pool));
-  const unsigned n_rows =
-    std::min(my_chunk.X.n_cols - 1, my_chunk.Y.n_rows - 1);
-  arma::mat F = qr.qyt(my_chunk.Y).rows(0, n_rows);
+qr_parallel::factored_chunk qr_parallel::worker::operator()(){
+  arma::mat system = my_generator->get_chunk();
+  const arma::uword p = system.n_cols - 1L;
 
-  return R_F { qr.R(), qr.pivot(), std::move(F), my_chunk.dev };
+  // Factoring [X, y] applies the first p reflectors to y in place.
+  // The final stacked factorization handles pivoting and rank detection.
+  qr_unpivoted(system, get_working_memory(th_pool), wk_mem_per_thread);
+  return {arma::trimatu(system.submat(0L, 0L, p - 1L, p - 1L)),
+          system.col(p).head(p)};
 }
 
 qr_parallel::qr_parallel(
@@ -69,36 +70,22 @@ qr_parallel::get_stacks_res_obj qr_parallel::get_stacks_res(){
 
   arma::mat &R_stack = out.R_stack;
   arma::mat &F_stack = out.F_stack;
-  arma::mat &dev     = out.dev;
   arma::uword &p = out.p;
   p = 0L;
-  arma::uword q = 0L, i = 0L;
+  arma::uword i = 0L;
 
   arma::uword const num_blocks = futures.size();
   bool is_first = true;
   for(auto &fut : futures){
-    R_F R_Fs_i = fut.get();
+    factored_chunk chunk = fut.get();
     if(is_first){
-      p = R_Fs_i.R.n_rows;
-      q = R_Fs_i.F.n_rows;
-
+      p = chunk.R.n_rows;
       R_stack.set_size(p * num_blocks, p);
-      F_stack.set_size(q * num_blocks, R_Fs_i.F.n_cols);
-
-      dev = R_Fs_i.dev;
+      F_stack.set_size(p * num_blocks, 1L);
       is_first = false;
-
-    } else
-      dev += R_Fs_i.dev;
-
-    /* write each chunk column directly into R_stack at the position
-     * given by the forward pivot, avoiding an intermediate p-by-p copy */
-    for(arma::uword j = 0; j < R_Fs_i.R.n_cols; ++j){
-      arma::uword const dst_col = R_Fs_i.pivot[j];
-      R_stack.submat(i * p, dst_col, (i + 1L) * p - 1L, dst_col) =
-        R_Fs_i.R.col(j);
     }
-    F_stack.rows(i * q, (i + 1L) * q - 1L) = std::move(R_Fs_i.F);
+    R_stack.rows(i * p, (i + 1L) * p - 1L) = chunk.R;
+    F_stack.rows(i * p, (i + 1L) * p - 1L) = chunk.F;
 
     ++i;
   }
@@ -114,7 +101,7 @@ R_F qr_parallel::compute(){
   QR_base qr(stacked.R_stack, current_wk_mem.get());
   arma::mat F = qr.qyt(stacked.F_stack).rows(0, stacked.p - 1);
 
-  return { qr.R(), qr.pivot(), std::move(F), stacked.dev };
+  return { qr.R(), qr.pivot(), std::move(F) };
 }
 
 qr_dqrls_res qr_parallel::compute_dqrls(const double tol){
@@ -132,6 +119,6 @@ qr_dqrls_res qr_parallel::compute_dqrls(const double tol){
   for(arma::uword i = 0; i < o.pivot.n_elem; ++i)
     pivot[i] = o.pivot[i] - 1L;
 
-  return { R_F { R, std::move(pivot), arma::mat(),
-                 stacked.dev }, o.coefficients, (arma::uword)o.rank };
+  return { R_F { R, std::move(pivot), arma::mat() },
+           o.coefficients, (arma::uword)o.rank };
 }
