@@ -151,3 +151,6 @@ timed repetitions per build. The medians in seconds were as follows.
 - `FAST` 0.171 → 0.172 s
 
 These measurements cover Linux. The commands above also run on Apple silicon.
+
+See the [follow-up optimization tests](optimizations.md) for block-size
+and starting-value comparisons and the standalone AIC callback.
