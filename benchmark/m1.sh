@@ -2,16 +2,18 @@
 # Run from the performance branch with: bash benchmark/m1.sh > parglm-m1.Rout 2>&1
 set -euo pipefail
 
-qr_floor=false
+qr_mode=
 max_args=3
-if [ "${1:-}" = --qr-floor ]; then
-  qr_floor=true
-  max_args=2
-  shift
-fi
+case "${1:-}" in
+  --qr-floor|--qr-balance)
+    qr_mode=${1#--}
+    max_args=2
+    shift
+    ;;
+esac
 if [ "$#" -gt "$max_args" ]; then
   echo 'Usage: bash benchmark/m1.sh [REPS] [BASELINE_REV] [CANDIDATE_REV]' >&2
-  echo '   or: bash benchmark/m1.sh --qr-floor [REPS] [CANDIDATE_REV]' >&2
+  echo '   or: bash benchmark/m1.sh {--qr-floor|--qr-balance} [REPS] [CANDIDATE_REV]' >&2
   exit 2
 fi
 reps=${1:-5}
@@ -21,7 +23,7 @@ if [[ ! "$reps" =~ ^[0-9]+$ ]] || [ "$reps" -lt 3 ]; then
 fi
 
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-if "$qr_floor"; then
+if [ -n "$qr_mode" ]; then
   candidate=$(git rev-parse --verify "${2:-HEAD}^{commit}")
 else
   baseline=$(git rev-parse --verify "${2:-6f09353d21219910f498317a88cedd18f14a5ee2}^{commit}")
@@ -61,17 +63,25 @@ install_build() {
   git archive "$revision" | tar -xf - -C "$scratch/$name"
   R CMD INSTALL --preclean --library="$scratch/$name-lib" "$scratch/$name"
 }
-if ! "$qr_floor"; then
+if [ -z "$qr_mode" ]; then
   install_build baseline "$baseline"
 fi
 install_build candidate "$candidate"
 
 workers=1,2,4,8
-if "$qr_floor"; then
-  printf '\nCandidate-only QR block-size rules at 100,000 rows and %s requested workers\n' "$workers"
+if [ -n "$qr_mode" ]; then
+  rows=100000
+  cols=25,50,100
+  if [ "$qr_mode" = qr-balance ]; then
+    rows=40003,160003
+    cols=25,40,50,60,100
+    workers=4,8
+  fi
+  printf '\nCandidate-only %s at %s rows, %s columns and %s requested workers\n' \
+    "$qr_mode" "$rows" "$cols" "$workers"
   for method in LINPACK LAPACK; do
     R_LIBS="$scratch/candidate-lib:$R_LIBS" Rscript --vanilla \
-      benchmark/block-size.R 100000 "$reps" "$workers" qr-floor "$method"
+      benchmark/block-size.R "$rows" "$reps" "$workers" "$qr_mode" "$method" "$cols"
   done
   exit 0
 fi

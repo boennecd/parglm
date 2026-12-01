@@ -205,6 +205,34 @@ checks the fitted results and interleaves the distinct sizes within
 each repetition. Pass a number after `--qr-floor` to set the number of
 repetitions. The optional next argument selects the candidate revision.
 
+### Compare balanced blocks
+
+Run the following command on an eight-worker machine.
+
+```sh
+bash benchmark/m1.sh --qr-balance > parglm-m1-qr-balance.Rout 2>&1
+```
+
+The sweep compares the current default with one, two, and four blocks
+per worker for `LINPACK` and `LAPACK`. It uses 4 and 8 workers and
+crosses 40,003 and 160,003 rows with 25, 40, 50, 60, and 100 design
+columns. The columns include the intercept. Every setting has five
+interleaved repetitions by default. The script checks the fit results.
+
+The report includes the block size after native rounding, the number
+of tasks, and the number of rows in the last block. The benchmark
+skips a layout if rounding changes its intended task count. Equivalent
+layouts share timings. The last block can be slightly larger because
+the package adds any remaining rows to it.
+
+For a different set of workers, run the underlying R script with the
+candidate installed in `R_LIBS` and the BLAS thread count set to one.
+
+```sh
+Rscript --vanilla benchmark/block-size.R 40003,160003 5 4 qr-balance LINPACK 25,40,50,60,100
+Rscript --vanilla benchmark/block-size.R 40003,160003 5 4 qr-balance LAPACK 25,40,50,60,100
+```
+
 ### Measure the final solve
 
 Let `b` be the rows per block, `p` the design columns, and `t` the
