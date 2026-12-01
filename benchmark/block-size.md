@@ -55,8 +55,9 @@ per condition.
 | 250,000 | 50 | | 0.623 → 0.282 |
 | 250,000 | 100 | | 2.178 → 0.860 |
 
-The follow-up sweep compared 0.5, 1, 2, and 4 MiB targets. The 1 MiB
-target was within 11% of the fastest setting in every timed workload.
+The first follow-up sweep compared 0.5, 1, 2, and 4 MiB targets on the
+EPYC. The 1 MiB target was within 11% of the fastest setting in that
+sweep.
 At 100,000 rows, one-worker `LINPACK` took 11–20% less time with
 reference BLAS and 31–59% less with OpenBLAS. With two workers at the
 same size, `FAST` took 12–15% less time with reference BLAS and 20–44%
@@ -80,6 +81,79 @@ relative tolerance of `1e-11`. The previous partition returned rank 24.
 The new default returned rank 25, which matched the fit on an
 orthogonal basis for the same design.
 
+## Sensitivity across CPU types
+
+The second sweep timed 51 `LINPACK` workloads on five CPU types. Each
+workload uses the vignette's binomial fit, with 25, 50, or 100 design
+columns. The benchmark uses one or two package workers and one BLAS
+thread.
+
+- The AMD EPYC 9V74 used reference BLAS and OpenBLAS with R 4.5.0.
+  The sweep used five interleaved repetitions at 40,000 rows. It also
+  tested 250,000 rows with OpenBLAS and two workers.
+- The Intel Xeon 6975P-C and Arm Neoverse-N2 used OpenBLAS with R 4.5.0.
+  Each runner used three interleaved repetitions at 40,000 rows, then
+  tested 100,000 rows with two workers. [Xeon job][xeon-cpu-study],
+  [Neoverse job][neoverse-cpu-study]
+- The Apple M1 and Intel Core i7-8700B used Apple Accelerate BLAS and
+  R's bundled LAPACK with R 4.6.2. Each runner used the same design as
+  the Linux runners. [macOS jobs][macos-cpu-study]
+
+For each workload, divide the median elapsed time at each target by
+the fastest median on its grid. The grid includes the previous
+block-size rule. The table shows targets present in all 51 workloads.
+For the 12 macOS workloads with seven-repetition repeats, the table
+uses the repeat timings.
+
+| Target (MiB) | Median slowdown | Within 10% of fastest | Within 15% of fastest |
+|---:|---:|---:|---:|
+| 0.75 | 3.9% | 39/51 | 44/51 |
+| 1.00 | 3.8% | 43/51 | 48/51 |
+| 1.25 | 4.1% | 42/51 | 46/51 |
+| 1.50 | 4.0% | 40/51 | 46/51 |
+| 2.00 | 9.0% | 39/51 | 47/51 |
+
+From 0.75 to 1.5 MiB, the median slowdown changes by less than one
+percentage point. Every target has workloads more than 15% slower
+than their fastest setting. On the Xeon and Neoverse-N2, 1 MiB is
+within 8% of the fastest setting in all 18 workloads. Across CPU
+types, at 100 columns, 1.5 MiB is within about 11% of the fastest
+setting in all 17 workloads. It is faster than 1 MiB in 13 of the
+17 workloads at 100 columns and in 3 of the 17 at 25 columns.
+
+The seven-repetition M1 sweep confirmed that the best target depends
+on the workload. At 40,000 rows and 100 columns, 1 MiB took 0.284 s
+and 1.5 MiB took 0.237 s. At 100,000 rows and 100 columns, the best
+target shifted from 1.5 MiB in the first sweep to 1.25 MiB in the
+repeat. In the repeat, 1 MiB took 0.592 s and 1.25 MiB took 0.554 s.
+[M1 repeat][macos-arm-repeat]
+
+The seven-repetition Intel Mac sweep put 1 MiB within 9% of the
+fastest target in all six workloads. At 100,000 rows and 25 columns,
+the 1 MiB target took 0.291 s in the first sweep, with an interquartile
+range of 0.192 to 0.366 s. In the repeat, it was the fastest setting
+at 0.084 s, with an interquartile range of 0.083 to 0.085 s.
+[Intel Mac repeat][macos-intel-repeat]
+
+On the EPYC, the 11-repetition repeat used reference BLAS, 40,000
+rows, 25 columns, and two workers. Pinning the job to CPU pairs with
+shared and separate guest L2 cache IDs gave different timing curves.
+The 0.375 to 0.625 MiB targets were within 7% of the fastest setting
+on both CPU pairs. The 1 MiB target was 10% and 18% slower than the
+fastest setting for the separate and shared cache pairs, respectively.
+
+Targets of 0.75, 1, and 1.5 MiB at 25, 50, and 100 columns gave a
+median slowdown of 2.6%. Both this rule and the 1 MiB default were
+within 10% of the fastest setting in 43 of 51 workloads. These
+timings support keeping 1 MiB as the general default and using
+1.5 MiB as a starting point for tuning at 100 columns.
+
+[xeon-cpu-study]: https://github.com/boennecd/parglm/actions/runs/46582236890/job/142419385065
+[neoverse-cpu-study]: https://github.com/boennecd/parglm/actions/runs/46582236890/job/142419384760
+[macos-cpu-study]: https://github.com/boennecd/parglm/actions/runs/46582543213
+[macos-arm-repeat]: https://github.com/boennecd/parglm/actions/runs/46583062195
+[macos-intel-repeat]: https://github.com/boennecd/parglm/actions/runs/46583408322
+
 ## Reproduce the sweep
 
 Run from the package root with the selected build in `R_LIBS`. Control
@@ -96,4 +170,20 @@ Rscript --vanilla benchmark/block-size.R 100000 3 1,2 0,.5,1,2,4 LINPACK
 Rscript --vanilla benchmark/block-size.R 250000 3 2 0,.5,1,2,4 LINPACK
 Rscript --vanilla benchmark/block-size.R 100000 5 2 0,.5,1,2,4 FAST
 Rscript --vanilla benchmark/block-size.R 100000 3 2 0,1,2,4 LAPACK
+```
+
+Run the denser EPYC sweep and the two hosted runner grids with these
+commands. The hosted jobs record the CPU, R version, and BLAS library.
+
+```sh
+Rscript --vanilla benchmark/block-size.R 40000 5 1,2 0,.375,.5,.625,.75,.875,1,1.125,1.25,1.5,1.75,2,2.5,3,4 LINPACK
+Rscript --vanilla benchmark/block-size.R 250000 5 2 0,.625,.75,.875,1,1.125,1.25,1.5,1.75,2 LINPACK
+Rscript --vanilla benchmark/block-size.R 40000 3 1,2 0,.5,.75,1,1.25,1.5,2,3,4 LINPACK
+Rscript --vanilla benchmark/block-size.R 100000 3 2 0,.75,1,1.25,1.5,2 LINPACK
+```
+
+Use the following command for the seven-repetition macOS grid.
+
+```sh
+Rscript --vanilla benchmark/block-size.R 40000,100000 7 2 0,.625,.75,.875,1,1.125,1.25,1.5,1.75,2 LINPACK
 ```
