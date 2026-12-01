@@ -33,9 +33,18 @@ for (name in names(x = baseline$cases)) {
     baseline_seconds <- median(x = before$timings[[key]])
     candidate_seconds <- median(x = after$timings[[key]])
     cat(sprintf(
-      "%-8s %-18s %7.3f s -> %7.3f s (%5.2fx)\n",
+      "%-12s %-18s %7.3f s -> %7.3f s (%5.2fx)",
       name, key, baseline_seconds, candidate_seconds,
       baseline_seconds / candidate_seconds
     ))
+    one_worker <- sub(pattern = "/[0-9]+/", replacement = "/1/", x = key)
+    if (one_worker %in% names(x = before$timings)) {
+      cat(sprintf(
+        "  speedup vs one worker: %.2fx -> %.2fx",
+        median(x = before$timings[[one_worker]]) / baseline_seconds,
+        median(x = after$timings[[one_worker]]) / candidate_seconds
+      ))
+    }
+    cat("\n")
   }
 }

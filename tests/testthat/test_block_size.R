@@ -38,19 +38,24 @@ test_that(desc = "block sizes require a finite scalar of at least one", code = {
   }
 })
 
-test_that(desc = "the automatic block size follows the column-width rule", code = {
-  set.seed(seed = 7354)
-  n <- 4000L
-  p <- 100L
-  x <- matrix(data = rnorm(n = n * p), nrow = n, ncol = p)
-  y <- x[, 1L] + rnorm(n = n)
-  family <- gaussian()
-  automatic <- parglm.fit(
-    x = x, y = y, family = family, control = list(nthreads = 2L)
-  )
-  explicit <- parglm.fit(
-    x = x, y = y, family = family,
-    control = list(nthreads = 2L, block_size = 1260L)
-  )
-  expect_identical(object = automatic, expected = explicit)
-})
+for (method in c("LINPACK", "LAPACK", "FAST")) {
+  test_that(desc = paste(method, "uses the memory target and the row floor"), code = {
+    set.seed(seed = 7354)
+    n <- 4000L
+    family <- gaussian()
+    control <- parglm.control(nthreads = 2L, method = method)
+    expect_null(object = control$block_size)
+
+    for (p in c(100L, 150L)) {
+      x <- matrix(data = rnorm(n = n * p), nrow = n, ncol = p)
+      y <- x[, 1L] + rnorm(n = n)
+      # At 100 columns the memory target is larger. At 150 the 8 * p floor is larger.
+      explicit_control <- control
+      explicit_control$block_size <- if (p == 100L) 1260L else 1200L
+      automatic <- parglm.fit(x = x, y = y, family = family, control = control)
+      explicit <- parglm.fit(x = x, y = y, family = family, control = explicit_control)
+      expect_identical(object = automatic, expected = explicit,
+                       info = paste(p, "design columns"))
+    }
+  })
+}

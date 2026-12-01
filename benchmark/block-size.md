@@ -7,6 +7,10 @@ by the `method` argument.
 
 ## Choose a default
 
+`block_size = NULL` selects the block size automatically. The previous
+rule used about one block per worker. The new rule also uses the number
+of design columns.
+
 The default targets 1 MiB of working memory per block. A row uses
 `8 * (p + 4)` bytes, where `p` is the number of design columns including
 the intercept. The four extra entries hold the working response and
@@ -153,6 +157,31 @@ timings support keeping 1 MiB as the general default and using
 [macos-cpu-study]: https://github.com/boennecd/parglm/actions/runs/46582543213
 [macos-arm-repeat]: https://github.com/boennecd/parglm/actions/runs/46583062195
 [macos-intel-repeat]: https://github.com/boennecd/parglm/actions/runs/46583408322
+
+## Compare the builds on Apple Silicon
+
+Run the following command from a clone of the performance branch. Use
+an arm64 R installation with a working package compiler. The script
+installs both source revisions in separate temporary libraries. It
+uses the local R compiler configuration for both builds and sets the
+BLAS thread limits to one.
+
+```sh
+bash benchmark/m1.sh > parglm-m1.Rout 2>&1
+```
+
+The baseline is upstream commit `6f09353`. The candidate is the
+current Git commit. The benchmark uses 100,000 rows and 25, 50, or
+100 design columns, including the intercept. It tests `LINPACK`,
+`LAPACK`, and `FAST` with 1, 2, 4, and 8 package workers.
+
+The report compares the two builds with their automatic block sizes
+and verifies the fit results. It then tests the previous block-size
+rule and five memory targets within the candidate build. This sweep
+shows how block size affects each method with the same code. The
+default is five timed repetitions per setting. Pass a number as the
+first argument to change it. The second and third arguments can
+select different Git revisions.
 
 ## Reproduce the sweep
 
