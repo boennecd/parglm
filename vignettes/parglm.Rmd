@@ -13,9 +13,10 @@ vignette: >
 
 The `parglm` package fits generalized linear models in parallel, as the
 `bam` function in the `mgcv` package does. The QR methods solve each
-iteratively reweighted least squares step in blocks. LAPACK's `DGEQRF`
-factors each block of the weighted design matrix and applies the same
-transformations to the response. A final pivoted QR combines the blocks.
+iteratively reweighted least squares step in blocks. LAPACK's `DGEQP3`
+factors each block of the weighted design matrix. The QR methods apply
+the resulting transformations to the response. A final pivoted QR
+combines the blocks.
 This adds $O(Mp^2 + p^3)$ work for $p$ coefficients and $M$ blocks.
 The parallel calculation can use a single-threaded BLAS and LAPACK.
 
@@ -27,7 +28,7 @@ stability for speed.
 
 
 
-These timings were recorded before the change to block QR.
+These timings were recorded with the previous block-size default.
 
 We fit a logistic regression with 1000000 observations and 50 covariates.
 The `nthreads` argument to `parglm.control` sets the number of workers.
@@ -282,7 +283,7 @@ For smaller datasets the per-call overhead of `parglm`'s thread pool can
 exceed the gains from parallelism. Below we repeat the benchmark for
 `n = 100,000` and `n = 10,000`, dropping `bam` since it is aimed at much
 larger problems. By default, `parglm` chooses a block size based on the number of
-observations and workers.
+observations, design columns, and workers.
 
 
 

@@ -1,5 +1,10 @@
 # Benchmark the block QR methods
 
+This page records the experimental unpivoted block QR build at
+`47fa87f`. The current branch uses `DGEQP3` for each block. See the
+[block-size benchmark](block-size.md) for the column-width sweep and
+the current default.
+
 The workload uses the five logistic regression examples in
 `vignettes/parglm.Rmd.orig` with its random seed. It measures elapsed time
 for `parglm()` and `parglm.fit()`. The `parglm.fit()` timing starts with a
@@ -8,23 +13,23 @@ fit before the timed fits.
 
 ## Compare two builds
 
-Run these commands from the root of the candidate checkout. Use the same
+Run these commands from the checkout that contains the benchmark scripts. Use the same
 R, C++ compiler, BLAS, and LAPACK for both builds. On Apple silicon, check
 the active BLAS with `extSoftVersion()[["BLAS"]]` before you build.
 
 ```sh
-root="$PWD"
 scratch="$(mktemp -d)"
 git worktree add --detach "$scratch/baseline" 6f09353d21219910f498317a88cedd18f14a5ee2
+git worktree add --detach "$scratch/candidate" 47fa87f
 mkdir "$scratch/baseline-lib" "$scratch/candidate-lib"
 printf 'CXXFLAGS += -O3 -Wall -pedantic\nCXX17FLAGS += -O3 -Wall -pedantic\n' > "$scratch/Makevars"
 export R_MAKEVARS_USER="$scratch/Makevars"
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 export BLIS_NUM_THREADS=1 OMP_NUM_THREADS=1
 R CMD INSTALL --preclean --library="$scratch/baseline-lib" "$scratch/baseline"
-R CMD INSTALL --preclean --library="$scratch/candidate-lib" "$root"
+R CMD INSTALL --preclean --library="$scratch/candidate-lib" "$scratch/candidate"
 base_rev="$(git -C "$scratch/baseline" rev-parse HEAD)"
-candidate_rev="$(git rev-parse HEAD)"
+candidate_rev="$(git -C "$scratch/candidate" rev-parse HEAD)"
 R_LIBS="$scratch/baseline-lib" Rscript --vanilla benchmark/compare.R "$base_rev" 1,2 "$scratch/base.rds"
 R_LIBS="$scratch/candidate-lib" Rscript --vanilla benchmark/compare.R "$candidate_rev" 1,2 "$scratch/candidate.rds"
 Rscript --vanilla benchmark/compare-results.R "$scratch/base.rds" "$scratch/candidate.rds"

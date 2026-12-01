@@ -26,7 +26,14 @@ parglm.control(
 You may get the best performance by using all available physical cores if
 your data set is sufficiently large.}
 
-\item{block_size}{number of observations to include in each parallel block.}
+\item{block_size}{Number of observations per block, or a function that returns
+that number. The function takes one argument, the number of columns in the
+design matrix including any intercept. A supplied or returned size must
+be a finite number of at least one. With \code{NULL}, the block size targets
+1 MiB of working memory per block and is capped at approximately the number
+of rows per worker.
+For wide designs, the target allows eight rows per column to keep the
+stacked QR factors small.}
 
 \item{method}{string specifying which method to use. Either \code{"LINPACK"},
 \code{"LAPACK"}, or \code{"FAST"}.}
@@ -42,8 +49,9 @@ A list with components named as the arguments.
 Auxiliary function for \code{\link{parglm}} fitting.
 }
 \details{
-Both QR methods use LAPACK's \code{DGEQRF} to factor each block of the
-weighted design matrix and apply the same transformations to the response.
+Both QR methods use LAPACK's \code{DGEQP3} to factor each block of the
+weighted design matrix. They apply the resulting transformations to the
+weighted response.
 The \code{LINPACK} method uses \code{dqrdc2} for the final QR decomposition,
 as in \code{\link{glm.fit}}. The \code{LAPACK} method uses \code{DGEQP3}
 for the final QR decomposition. See Wood, Goude, and Shaw (2015) for

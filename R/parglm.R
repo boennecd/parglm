@@ -94,7 +94,14 @@ parglm <- function(
 #' \code{parallelly::availableCores(omit = 1L)}, which leaves one core free.
 #' You may get the best performance by using all available physical cores if
 #' your data set is sufficiently large.
-#' @param block_size number of observations to include in each parallel block.
+#' @param block_size Number of observations per block, or a function that returns
+#'   that number. The function takes one argument, the number of columns in the
+#'   design matrix including any intercept. A supplied or returned size must
+#'   be a finite number of at least one. With \code{NULL}, the block size targets
+#'   1 MiB of working memory per block and is capped at approximately the number
+#'   of rows per worker.
+#'   For wide designs, the target allows eight rows per column to keep the
+#'   stacked QR factors small.
 #' @param method string specifying which method to use. Either \code{"LINPACK"},
 #' \code{"LAPACK"}, or \code{"FAST"}.
 #' @param nthreads_auto logical; for internal use only. Records whether
@@ -102,8 +109,9 @@ parglm <- function(
 #' when the dataset is small). Do not set this argument directly.
 #'
 #' @details
-#' Both QR methods use LAPACK's \code{DGEQRF} to factor each block of the
-#' weighted design matrix and apply the same transformations to the response.
+#' Both QR methods use LAPACK's \code{DGEQP3} to factor each block of the
+#' weighted design matrix. They apply the resulting transformations to the
+#' weighted response.
 #' The \code{LINPACK} method uses \code{dqrdc2} for the final QR decomposition,
 #' as in \code{\link{glm.fit}}. The \code{LAPACK} method uses \code{DGEQP3}
 #' for the final QR decomposition. See Wood, Goude, and Shaw (2015) for
@@ -143,10 +151,23 @@ parglm.control <- function(
     stop("maximum number of iterations must be > 0")
   stopifnot(
     is.numeric(nthreads) && nthreads >= 1,
-    is.null(block_size) || (is.numeric(block_size) && block_size >= 1),
     method %in% c("LAPACK", "LINPACK", "FAST"))
+  if (!is.null(block_size) && !is.function(block_size) &&
+      !valid_block_size(block_size = block_size))
+    stop("block_size must be NULL, a finite number of at least one, or a function",
+         call. = FALSE)
   list(epsilon = epsilon, maxit = maxit, trace = trace, nthreads = nthreads,
        nthreads_auto = nthreads_auto, block_size = block_size, method = method)
+}
+
+valid_block_size <- function(block_size) {
+  is.numeric(block_size) && !is.complex(block_size) &&
+    length(x = block_size) == 1L && is.finite(x = block_size) && block_size >= 1
+}
+
+default_block_size <- function(p) {
+  # Each row needs p design entries and four working values.
+  max(8 * p, floor(x = 1024^2 / (8 * (p + 4))))
 }
 
 #' @rdname parglm
@@ -224,12 +245,17 @@ parglm.fit <- function(
     control$nthreads <- nthreads_new
   }
 
-  block_size <- if(!is.null(control$block_size))
-    control$block_size else
-      if(control$nthreads > 1L)
-        max(nrow(x) / control$nthreads, control$nthreads) else
-          nrow(x)
-  block_size <- max(block_size, NCOL(x))
+  block_size <- control$block_size
+  if (is.null(block_size)) {
+    rows_per_worker <- max(nobs / control$nthreads, control$nthreads)
+    block_size <- min(rows_per_worker, default_block_size(p = nvars))
+  } else if (is.function(block_size)) {
+    block_size <- do.call(what = block_size, args = list(nvars))
+    if (!valid_block_size(block_size = block_size))
+      stop("block_size function must return a finite number of at least one",
+           call. = FALSE)
+  }
+  block_size <- max(nvars, min(nobs, block_size))
 
   use_start <- !is.null(start)
 

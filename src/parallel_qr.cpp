@@ -20,7 +20,7 @@ void set_p_qr_working_memory(size_t const max_m, size_t const max_n,
                              size_t const n_threads){
   constexpr size_t const mult = cacheline_size() / sizeof(double),
                      min_size = 2L * mult;
-  size_t m_dim = get_qr_mem_size(max_m, max_n + 1L);
+  size_t m_dim = get_qr_mem_size(max_m, max_n);
   m_dim = std::max(m_dim, min_size);
   m_dim = (m_dim + mult - 1L) / mult;
   m_dim *= mult;
@@ -42,13 +42,13 @@ qr_parallel::worker::worker
 
 qr_parallel::factored_chunk qr_parallel::worker::operator()(){
   arma::mat system = my_generator->get_chunk();
-  const arma::uword p = system.n_cols - 1L;
+  const arma::uword n = system.n_rows, p = system.n_cols - 1L;
+  arma::mat X(system.memptr(), n, p, false, true);
+  arma::mat response(system.colptr(p), n, 1L, false, true);
 
-  // Factoring [X, y] applies the first p reflectors to y in place.
-  // The final stacked factorization handles pivoting and rank detection.
-  qr_unpivoted(system, get_working_memory(th_pool), wk_mem_per_thread);
-  return {arma::trimatu(system.submat(0L, 0L, p - 1L, p - 1L)),
-          system.col(p).head(p)};
+  QR_base qr(X, get_working_memory(th_pool));
+  qr.apply_qt(response);
+  return {qr.R(), qr.pivot(), response.col(0).head(p)};
 }
 
 qr_parallel::qr_parallel(
@@ -84,7 +84,10 @@ qr_parallel::get_stacks_res_obj qr_parallel::get_stacks_res(){
       F_stack.set_size(p * num_blocks, 1L);
       is_first = false;
     }
-    R_stack.rows(i * p, (i + 1L) * p - 1L) = chunk.R;
+    for (arma::uword j = 0; j < p; ++j) {
+      const arma::uword column = chunk.pivot[j];
+      R_stack.submat(i * p, column, (i + 1L) * p - 1L, column) = chunk.R.col(j);
+    }
     F_stack.rows(i * p, (i + 1L) * p - 1L) = chunk.F;
 
     ++i;
@@ -99,7 +102,8 @@ R_F qr_parallel::compute(){
 
   /* make new QR decomp and compute new F */
   QR_base qr(stacked.R_stack, current_wk_mem.get());
-  arma::mat F = qr.qyt(stacked.F_stack).rows(0, stacked.p - 1);
+  qr.apply_qt(stacked.F_stack);
+  arma::mat F = stacked.F_stack.rows(0, stacked.p - 1);
 
   return { qr.R(), qr.pivot(), std::move(F) };
 }

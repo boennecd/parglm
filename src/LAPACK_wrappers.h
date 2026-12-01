@@ -30,8 +30,6 @@ inline size_t get_qr_mem_size(int const n_rows, int const n_cols){
   return min_mem + get_qr_tmp_mem_size(n_rows, n_cols);
 }
 
-void qr_unpivoted(arma::mat &A, double *workspace, size_t workspace_size);
-
 // TODO: use this class instead
 class QR_base {
   const int M;
@@ -65,18 +63,7 @@ public:
     init();
   }
 
-  arma::mat qyt(arma::mat&) const;
-  inline arma::mat qyt(
-      const arma::mat &B) const
-  {
-    arma::mat out = B; /* copy */
-    return qyt(out);
-  }
-  inline arma::vec qyt(
-      const arma::vec &B) const {
-    arma::mat out = B;
-    return qyt(out);
-  }
+  void apply_qt(arma::mat &B) const;
 
   inline arma::mat R() const {
     // TODO: copy that can be avoided

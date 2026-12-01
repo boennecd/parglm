@@ -1,7 +1,8 @@
 # parglm (development version)
 
-* The `LINPACK` and `LAPACK` methods factor each block of the weighted design
-  matrix and transform the response in one LAPACK call. This reduces fit time.
+* The default block size now targets a working set based on the number of
+  design columns. This can reduce fit time for large designs.
+* `block_size` also accepts a function of the number of design columns.
 
 # parglm 0.2.1
 

@@ -34,6 +34,7 @@ class qr_parallel {
 
   struct factored_chunk {
     arma::mat R;
+    arma::uvec pivot;
     arma::vec F;
   };
 

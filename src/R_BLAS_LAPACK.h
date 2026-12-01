@@ -17,9 +17,6 @@ namespace R_BLAS_LAPACK {
               int* jpvt, double* tau, double* work, const int* lwork,
               int* info);
 
-  void dgeqrf(const int* m, const int* n, double* a, const int* lda,
-              double* tau, double* work, const int* lwork, int* info);
-
   void dqrls(double*, int*, int*, double*, int*,
              double*, double*, double*,
              double*, int*,
