@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     env:
       OPENBLAS_NUM_THREADS: 1
@@ -55,8 +55,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir results
-          Rscript --vanilla benchmark/block-size.R 40000 3 1,2 0,.5,.75,1,1.25,1.5,2,3,4 LINPACK | tee results/grid.log
-          Rscript --vanilla benchmark/block-size.R 100000 3 2 0,.75,1,1.25,1.5,2 LINPACK | tee results/holdout.log
+          Rscript --vanilla benchmark/block-size.R 40000 7 2 0,.625,.75,.875,1,1.125,1.25,1.5,1.75,2 LINPACK | tee results/grid.log
+          Rscript --vanilla benchmark/block-size.R 100000 7 2 0,.625,.75,.875,1,1.125,1.25,1.5,1.75,2 LINPACK | tee results/holdout.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
