@@ -23,7 +23,9 @@ iteratively reweighted least squares step in blocks. LAPACK's `DGEQP3`
 factors each block of the weighted design matrix. The QR methods apply
 the resulting transformations to the response. A final pivoted QR
 combines the blocks.
-This adds $O(Mp^2 + p^3)$ work for $p$ coefficients and $M$ blocks.
+The final QR uses a dense matrix with $Mp$ rows and $p$ columns, where
+$p$ is the number of columns in the design and $M$ is the number of
+blocks. This factorization takes $O(Mp^3)$ work.
 The parallel calculation can use a single-threaded BLAS and LAPACK.
 
 The `FAST` method computes the Fisher information and solves the normal

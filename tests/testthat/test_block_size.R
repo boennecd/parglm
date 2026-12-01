@@ -59,3 +59,19 @@ for (method in c("LINPACK", "LAPACK", "FAST")) {
     }
   })
 }
+
+test_that(desc = "the automatic size follows the row cap at high worker counts", code = {
+  requested_rows <- NULL
+  local_mocked_bindings(
+    parallelglm = function(..., block_size) {
+      requested_rows <<- block_size
+      stop("skip native fit", call. = FALSE)
+    },
+    .package = "parglm"
+  )
+  expect_error(object = parglm.fit(
+    x = matrix(data = 1, nrow = 512L, ncol = 1L), y = seq_len(length.out = 512L),
+    control = list(nthreads = 32L)
+  ), regexp = "skip native fit")
+  expect_equal(object = requested_rows, expected = 16)
+})

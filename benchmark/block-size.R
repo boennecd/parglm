@@ -35,9 +35,9 @@ for (n in rows) {
     y <- as.numeric(x = data$y)
     family <- binomial()
     for (threads in effective_workers) {
-      rows_per_worker <- max(floor(x = n / threads), threads)
+      rows_per_worker <- floor(x = n / threads)
       blocks <- pmax(p, pmin(rows_per_worker, floor(x = mib * 1024^2 / (8 * (p + 4L)))))
-      blocks[mib == 0L] <- max(p, rows_per_worker)
+      blocks[mib == 0L] <- max(p, rows_per_worker, threads)
       targets <- mib[!duplicated(x = blocks)]
       blocks <- unique(x = blocks)
       controls <- lapply(X = blocks, FUN = function(block) {

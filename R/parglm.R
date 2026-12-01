@@ -247,7 +247,7 @@ parglm.fit <- function(
 
   block_size <- control$block_size
   if (is.null(block_size)) {
-    rows_per_worker <- max(nobs / control$nthreads, control$nthreads)
+    rows_per_worker <- nobs / control$nthreads
     block_size <- min(rows_per_worker, default_block_size(p = nvars))
   } else if (is.function(block_size)) {
     block_size <- do.call(what = block_size, args = list(nvars))
