@@ -205,6 +205,40 @@ checks the fitted results and interleaves the distinct sizes within
 each repetition. Pass a number after `--qr-floor` to set the number of
 repetitions. The optional next argument selects the candidate revision.
 
+### Measure the final solve
+
+Let `b` be the rows per block, `p` the design columns, and `t` the
+number of workers. In a tall design, the block QRs use about
+`O(n * p^2)` work. The (serial) final QR uses about
+`O((n / b) * p^3)` work. With ideal worker scaling, their time ratio
+is proportional to `p * t / b`. The experimental floor scales `b`
+with `p * t` to limit this ratio. The minimum, upper cap, and block
+rounding still apply. In `FAST`, the final Cholesky depends on `p`.
+The number of blocks affects the cross-product sum.
+
+A temporary profiling build timed the final QR after collecting the
+worker results. It timed the Cholesky and triangular solves in the
+same way for `FAST`. The table shows medians in milliseconds across
+five interleaved fits of the 100,000-row, 100-column example. The EPYC
+used two package workers and one reference BLAS thread. All block
+sizes gave equivalent fits. The 6,400-row block also tests the larger
+size suggested by `floor-8` for eight workers.
+
+| Method | Overall at 1,260 rows | Overall at 6,400 rows | Final solve at 1,260 rows | Final solve at 6,400 rows |
+|:---|---:|---:|---:|---:|
+| `LINPACK` | 1,334 | 1,380 | 141 | 25 |
+| `LAPACK` | 1,342 | 1,408 | 185 | 33 |
+| `FAST` | 728 | 799 | 0.9 | 0.7 |
+
+The larger block made the QR reduction faster and the block work
+slower on this EPYC setup. With OpenBLAS 0.3.29, the same change cut
+the final solve from 49 to 8 ms for `LINPACK` and from 48 to 7 ms for
+`LAPACK`. Overall fit times increased on the EPYC with either BLAS.
+At 25 columns, both final QR timings were below 1 ms at 1 MiB. The
+environment denied access to hardware cache counters, so the block
+timings include the combined effects of cache reuse, BLAS kernels,
+and scheduling.
+
 ## Reproduce the sweep
 
 Run from the package root with the selected build in `R_LIBS`. Control
