@@ -1,0 +1,59 @@
+name: QR block balance study
+
+on:
+  push:
+    branches: [performance/qr-balance-study]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      VECLIB_MAXIMUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      BLIS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Record CPU and install package
+        shell: bash
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then
+            sysctl -n machdep.cpu.brand_string
+            sysctl hw.ncpu hw.l1dcachesize hw.l2cachesize
+          else
+            lscpu
+            if [ -f /sys/fs/cgroup/cpu.max ]; then cat /sys/fs/cgroup/cpu.max; fi
+          fi
+          Rscript --vanilla -e 'print(sessionInfo()); print(La_library()); packages <- c("Matrix", "Rcpp", "RcppArmadillo", "parallelly"); missing <- packages[!vapply(X = packages, FUN = requireNamespace, FUN.VALUE = logical(1), quietly = TRUE)]; if (length(x = missing)) install.packages(pkgs = missing, repos = "https://cloud.r-project.org")'
+          R CMD INSTALL --preclean .
+      - name: Compare balanced QR blocks
+        shell: bash
+        run: |
+          set -o pipefail
+          Rscript --vanilla -e 'print(parallelly::availableCores(which = "all"))'
+          cores=$(Rscript --vanilla -e 'cat(parallelly::availableCores())')
+          workers=2
+          if [ "$cores" -ge 4 ]; then workers=4; fi
+          if [ "$cores" -lt 2 ]; then workers=1; fi
+          printf 'Running with %s package workers (%s available cores)\n' "$workers" "$cores"
+          mkdir results
+          for method in LINPACK LAPACK; do
+            Rscript --vanilla benchmark/block-size.R 40003,160003 5 "$workers" qr-balance "$method" 25,40,50,60,100 | tee "results/$method.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qr-balance-${{ matrix.os }}
+          path: results
