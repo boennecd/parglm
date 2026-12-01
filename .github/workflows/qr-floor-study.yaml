@@ -1,0 +1,45 @@
+name: QR block-size floor study
+
+on:
+  push:
+    branches: [performance/qr-floor-study]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: macos-15
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      VECLIB_MAXIMUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      BLIS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Record CPU and install the package
+        shell: bash
+        run: |
+          sysctl -n machdep.cpu.brand_string
+          sysctl hw.ncpu hw.l1dcachesize hw.l2cachesize
+          Rscript --vanilla -e 'print(sessionInfo()); print(La_library()); packages <- c("Matrix", "Rcpp", "RcppArmadillo", "parallelly"); missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]; if (length(missing)) install.packages(missing, repos = "https://cloud.r-project.org")'
+          R CMD INSTALL --preclean .
+      - name: Compare QR block-size floors
+        shell: bash
+        run: |
+          set -o pipefail
+          workers=1,2
+          if [ "$(sysctl -n hw.ncpu)" -ge 4 ]; then workers=1,2,4; fi
+          for method in LINPACK LAPACK; do
+            Rscript --vanilla benchmark/block-size.R 100000 5 "$workers" qr-floor "$method" | tee "$method.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qr-floor-macos
+          path: '*.log'
