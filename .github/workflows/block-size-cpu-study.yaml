@@ -1,0 +1,60 @@
+name: Block size CPU study
+
+on:
+  push:
+    branches: [performance/block-size-cpu-study]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      VECLIB_MAXIMUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      BLIS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.0'
+          use-public-rspm: true
+      - name: Record CPU and select Accelerate when available
+        shell: bash
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then
+            sysctl -n machdep.cpu.brand_string
+            sysctl hw.ncpu hw.l1dcachesize hw.l2cachesize hw.l3cachesize || true
+            r_lib="$(R RHOME)/lib"
+            if [ -f "$r_lib/libRblas.vecLib.dylib" ]; then
+              sudo ln -sfn libRblas.vecLib.dylib "$r_lib/libRblas.dylib"
+            fi
+          else
+            lscpu
+          fi
+          Rscript --vanilla -e 'print(sessionInfo()); print(La_library())'
+      - name: Install package
+        shell: bash
+        run: |
+          Rscript --vanilla -e 'pkgs <- c("Matrix", "Rcpp", "RcppArmadillo", "parallelly"); need <- pkgs[!vapply(X = pkgs, FUN = requireNamespace, FUN.VALUE = logical(1), quietly = TRUE)]; if (length(need)) install.packages(pkgs = need, repos = "https://cloud.r-project.org")'
+          printf 'CXXFLAGS += -O3 -Wall -pedantic\nCXX17FLAGS += -O3 -Wall -pedantic\n' > "$RUNNER_TEMP/Makevars"
+          R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL --preclean .
+      - name: Measure block sizes
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir results
+          Rscript --vanilla benchmark/block-size.R 40000 3 1,2 0,.5,.75,1,1.25,1.5,2,3,4 LINPACK | tee results/grid.log
+          Rscript --vanilla benchmark/block-size.R 100000 3 2 0,.75,1,1.25,1.5,2 LINPACK | tee results/holdout.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: block-size-${{ matrix.os }}
+          path: results
