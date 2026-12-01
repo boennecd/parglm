@@ -183,6 +183,28 @@ default is five timed repetitions per setting. Pass a number as the
 first argument to change it. The second and third arguments can
 select different Git revisions.
 
+### Compare QR block-size rules
+
+Run the focused sweep to build the candidate once and test
+`LINPACK` and `LAPACK` on the same inputs as the M1 benchmark.
+
+```sh
+bash benchmark/m1.sh --qr-floor > parglm-m1-qr-floor.Rout 2>&1
+```
+
+The sweep compares the current default, the previous rule, and three
+experimental rules. Each experimental rule uses the 1 MiB target and
+a minimum of `multiplier * p * workers` rows per block. The multipliers
+are 8, 16, and 32. The sweep caps the target at the rows per worker and
+uses at least `p` rows per block, as the package does.
+
+Each line gives the requested block size before native rounding, the
+median and interquartile range, and the individual timings in seconds.
+Rules that request the same size share one set of timings. The script
+checks the fitted results and interleaves the distinct sizes within
+each repetition. Pass a number after `--qr-floor` to set the number of
+repetitions. The optional next argument selects the candidate revision.
+
 ## Reproduce the sweep
 
 Run from the package root with the selected build in `R_LIBS`. Control

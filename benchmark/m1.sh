@@ -2,8 +2,16 @@
 # Run from the performance branch with: bash benchmark/m1.sh > parglm-m1.Rout 2>&1
 set -euo pipefail
 
-if [ "$#" -gt 3 ]; then
+qr_floor=false
+max_args=3
+if [ "${1:-}" = --qr-floor ]; then
+  qr_floor=true
+  max_args=2
+  shift
+fi
+if [ "$#" -gt "$max_args" ]; then
   echo 'Usage: bash benchmark/m1.sh [REPS] [BASELINE_REV] [CANDIDATE_REV]' >&2
+  echo '   or: bash benchmark/m1.sh --qr-floor [REPS] [CANDIDATE_REV]' >&2
   exit 2
 fi
 reps=${1:-5}
@@ -13,11 +21,16 @@ if [[ ! "$reps" =~ ^[0-9]+$ ]] || [ "$reps" -lt 3 ]; then
 fi
 
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-baseline=$(git rev-parse --verify "${2:-6f09353d21219910f498317a88cedd18f14a5ee2}^{commit}")
-candidate=$(git rev-parse --verify "${3:-HEAD}^{commit}")
-if [ "$baseline" = "$candidate" ]; then
-  echo 'Supply different baseline and candidate revisions.' >&2
-  exit 2
+if "$qr_floor"; then
+  candidate=$(git rev-parse --verify "${2:-HEAD}^{commit}")
+else
+  baseline=$(git rev-parse --verify "${2:-6f09353d21219910f498317a88cedd18f14a5ee2}^{commit}")
+  candidate=$(git rev-parse --verify "${3:-HEAD}^{commit}")
+  if [ "$baseline" = "$candidate" ]; then
+    echo 'Supply different baseline and candidate revisions.' >&2
+    exit 2
+  fi
+  printf 'Baseline:  %s\n' "$baseline"
 fi
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/parglm-m1.XXXXXX")
@@ -27,8 +40,7 @@ export R_LIBS="$scratch/deps${R_LIBS:+:$R_LIBS}"
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 export BLIS_NUM_THREADS=1 OMP_NUM_THREADS=1
 
-printf 'Baseline:  %s\nCandidate: %s\nRepetitions per setting: %s\n' \
-  "$baseline" "$candidate" "$reps"
+printf 'Candidate: %s\nRepetitions per setting: %s\n' "$candidate" "$reps"
 if [ "$(uname -s)" = Darwin ]; then
   sysctl -n machdep.cpu.brand_string
 fi
@@ -49,10 +61,21 @@ install_build() {
   git archive "$revision" | tar -xf - -C "$scratch/$name"
   R CMD INSTALL --preclean --library="$scratch/$name-lib" "$scratch/$name"
 }
-install_build baseline "$baseline"
+if ! "$qr_floor"; then
+  install_build baseline "$baseline"
+fi
 install_build candidate "$candidate"
 
 workers=1,2,4,8
+if "$qr_floor"; then
+  printf '\nCandidate-only QR block-size rules at 100,000 rows and %s requested workers\n' "$workers"
+  for method in LINPACK LAPACK; do
+    R_LIBS="$scratch/candidate-lib:$R_LIBS" Rscript --vanilla \
+      benchmark/block-size.R 100000 "$reps" "$workers" qr-floor "$method"
+  done
+  exit 0
+fi
+
 cases=100k-25cols,100k-50cols,100k-100cols
 for build in baseline candidate; do
   printf '\nDefault block sizes, %s build, %s requested workers\n' "$build" "$workers"
