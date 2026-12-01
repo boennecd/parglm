@@ -222,8 +222,9 @@ interleaved repetitions by default. The script checks the fit results.
 The report includes the block size after native rounding, the number
 of tasks, and the number of rows in the last block. The benchmark
 skips a layout if rounding changes its intended task count. Equivalent
-layouts share timings. The last block can be slightly larger because
-the package adds any remaining rows to it.
+layouts share timings. The package adds any remaining rows to the last
+block. In the balanced layouts shown here it is at most 5.4% larger
+than the other blocks.
 
 For a different set of workers, run the underlying R script with the
 candidate installed in `R_LIBS` and the BLAS thread count set to one.
@@ -232,6 +233,26 @@ candidate installed in `R_LIBS` and the BLAS thread count set to one.
 Rscript --vanilla benchmark/block-size.R 40003,160003 5 4 qr-balance LINPACK 25,40,50,60,100
 Rscript --vanilla benchmark/block-size.R 40003,160003 5 4 qr-balance LAPACK 25,40,50,60,100
 ```
+
+#### Hosted four-worker results
+
+Each hosted job timed 20 workloads with R 4.6.2, four package workers,
+and one BLAS thread. The table shows the median change from the 1 MiB default
+for the 12 workloads with at least 50 design columns on each runner.
+Positive values indicate longer elapsed time.
+
+| Runner | One block per worker | Two blocks per worker | Four blocks per worker |
+|:---|---:|---:|---:|
+| AMD EPYC 9V74, OpenBLAS | +33.6% | +7.8% | +0.4% |
+| Arm Neoverse-N2, OpenBLAS | +6.9% | +4.3% | −5.3% |
+| Intel Core i7-8700B, R's bundled BLAS | +35.7% | +27.1% | +20.3% |
+
+The one-block rule was slower in 34 of the 36 wider workloads across
+the three hosts. The largest slowdown was 88% for `LAPACK` on the
+EPYC with 160,003 rows and 100 columns. These results support keeping
+1 MiB as the general default. [Hosted workflow][qr-balance-workflow]
+
+[qr-balance-workflow]: https://github.com/boennecd/parglm/actions/runs/46707141894
 
 ### Measure the final solve
 
